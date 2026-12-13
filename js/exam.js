@@ -151,7 +151,7 @@
             if (k === st.i) cls += ' cur';
             return '<button type="button" class="' + cls + '" data-ex="go" data-k="' + k + '" aria-label="Вопрос ' + (k + 1) + '">' + (k + 1) + '</button>';
           }).join('') + '</div>' +
-          '<h3 class="lc-q">' + esc(it.q) + '</h3>' +
+          '<h3 class="lc-q">' + esc(it.q) + '</h3>' + Q.aiTag() +
           Q.body(it, v, {}) +
           '<div class="btn-row ex-actions">' +
             '<button type="button" class="btn" data-ex="prev"' + (st.i === 0 ? ' disabled' : '') + '>← Назад</button>' +

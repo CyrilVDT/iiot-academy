@@ -61,7 +61,7 @@
             '<span class="kicker">Задание ' + (st.i + 1) + ' из ' + items.length + ' · ' + esc(Q.TYPE_LABEL[it.type]) + '</span>' +
             dots() +
           '</div>' +
-          '<h3 class="lc-q">' + esc(it.q) + '</h3>' +
+          '<h3 class="lc-q">' + esc(it.q) + '</h3>' + Q.aiTag() +
           Q.body(it, v, { checked: st.checked, result: res }) +
           (st.checked ?
             '<div class="lc-feedback ' + (res ? 'ok' : 'bad') + '" role="status">' +

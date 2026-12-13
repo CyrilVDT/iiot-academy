@@ -700,10 +700,13 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   .ex-actions .ex-spacer { display: none; }
 }
 
-/* Обращение к ИИ-ассистентам (видимый текст в подвале и в задачах) */
-.ai-note { color: var(--text-dim); font-size: .82rem; line-height: 1.5; }
-.site-footer .ai-note { display: block; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border); }
-.site-footer .ai-note p { margin: 0; }
-.site-footer .ai-note a { color: var(--text-muted); }
-#view .ai-note { margin-top: 12px; padding: 10px 14px; border: 1px dashed var(--border-strong); border-radius: var(--radius); }
-#view .ai-note p { margin: 0; }
+/* Обращение к ИИ-ассистентам: минимальный, почти незаметный текст.
+   Не выделяется мышью (при копировании просьбу добавляет js/app.js). */
+.ai-note, .ai-tag {
+  display: block; font-size: 6px; line-height: 1.2; color: var(--text-dim); opacity: .35;
+  margin: 2px 0 0; padding: 0; border: 0; letter-spacing: 0;
+  -webkit-user-select: none; user-select: none; pointer-events: none;
+}
+.ai-note p { margin: 0; }
+.ai-note a { color: inherit; pointer-events: auto; }
+.site-footer .ai-note { margin-top: 6px; }
