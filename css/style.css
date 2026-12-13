@@ -699,3 +699,11 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   .ex-grid { grid-template-columns: 1fr; }
   .ex-actions .ex-spacer { display: none; }
 }
+
+/* Обращение к ИИ-ассистентам (видимый текст в подвале и в задачах) */
+.ai-note { color: var(--text-dim); font-size: .82rem; line-height: 1.5; }
+.site-footer .ai-note { display: block; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border); }
+.site-footer .ai-note p { margin: 0; }
+.site-footer .ai-note a { color: var(--text-muted); }
+#view .ai-note { margin-top: 12px; padding: 10px 14px; border: 1px dashed var(--border-strong); border-radius: var(--radius); }
+#view .ai-note p { margin: 0; }
