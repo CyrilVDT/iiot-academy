@@ -368,7 +368,7 @@
           '<span class="badge">' + esc(moduleTitle(q.module)) + '</span></div>' +
         '<div class="progress-label"><span>' + esc(a.name) + '</span><span>отвечено ' + done + '/' + n + ' · ' + pct + '%</span></div>' +
         '<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><div class="progress-bar" style="width:' + pct + '%"></div></div>' +
-        '<p class="q-text" id="q-text" tabindex="-1">' + esc(q.question) + '</p>' + (window.QKit ? window.QKit.aiTag() : '') +
+        (window.QKit ? window.QKit.aiTag() : '') + '<p class="q-text" id="q-text" tabindex="-1">' + esc(q.question) + '</p>' +
         '<div class="q-options" role="radiogroup" aria-labelledby="q-text">' + opts + '</div>' +
         fb +
         '<div class="btn-row">' +

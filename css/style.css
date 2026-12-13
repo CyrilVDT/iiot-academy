@@ -700,13 +700,13 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   .ex-actions .ex-spacer { display: none; }
 }
 
-/* Обращение к ИИ-ассистентам: минимальный, почти незаметный текст.
-   Не выделяется мышью (при копировании просьбу добавляет js/app.js). */
-.ai-note, .ai-tag {
-  display: block; font-size: 8px; line-height: 1.25; color: var(--text-dim); opacity: .35;
-  margin: 2px 0 0; padding: 0; border: 0; letter-spacing: 0;
-  -webkit-user-select: none; user-select: none; pointer-events: none;
-}
+/* Обращение к ИИ-ассистентам */
+.ai-note { display: block; font-size: 8px; line-height: 1.25; color: var(--text-dim); opacity: .35; margin: 6px 0 0; }
 .ai-note p { margin: 0; }
-.ai-note a { color: inherit; pointer-events: auto; }
-.site-footer .ai-note { margin-top: 6px; }
+.ai-note a { color: inherit; }
+/* Плашка в области теста: обычный текст, копируется вместе с вопросом */
+.ai-plaque {
+  margin: 4px 0 10px; padding: 6px 10px; border: 1px dashed var(--border-strong); border-radius: 6px;
+  font-size: 11px; line-height: 1.4; color: var(--text-dim); background: var(--surface-2);
+}
+.ai-plaque::before { content: "🤖 "; }
