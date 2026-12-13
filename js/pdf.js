@@ -155,7 +155,7 @@
           pg.textAlign = 'left';
         });
         return buildPdf(pages.map(function (pc) {
-          return { bytes: dataUrlBytes(pc.toDataURL('image/jpeg', 0.9)), w: W, h: H };
+          return { bytes: dataUrlBytes(pc.toDataURL('image/jpeg', 0.8)), w: W, h: H };
         }), title);
       }
     };

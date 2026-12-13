@@ -39,6 +39,11 @@
     if (pct >= 0.6) return 'Удовлетворительно — не зачтено';
     return 'Неудовлетворительно';
   }
+  function fmtSec(sec) {
+    sec = Math.max(0, Math.round(sec));
+    return sec < 60 ? sec + ' с' : Math.floor(sec / 60) + ' мин ' + pad(sec % 60) + ' с';
+  }
+  var FAST = 5; // ответ быстрее 5 секунд — подозрительно быстро
   function safeName(s) { return String(s).replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_').slice(0, 60); }
 
   window.initExam = function (root, moduleId, ctx) {
@@ -58,7 +63,7 @@
 
     function persist() {
       var d = store();
-      if (st && !st.finished) d.progress[moduleId] = st; else delete d.progress[moduleId];
+      if (st && !st.finished) { st.lastSeen = Date.now(); d.progress[moduleId] = st; } else delete d.progress[moduleId];
       save(d);
     }
 
@@ -79,6 +84,7 @@
               '<li>Подсказок «верно / неверно» во время экзамена <b>нет</b> — разбор будет в конце</li>' +
               '<li>Можно возвращаться к любому вопросу и менять ответ до нажатия «Завершить»</li>' +
               '<li>Зачёт — от <b>' + Math.round(PASS * 100) + '%</b> правильных (' + Math.ceil(items.length * PASS) + ' из ' + items.length + ')</li>' +
+              '<li><b>Не уходите со страницы.</b> Сайт отмечает, сколько раз и на сколько вы переключались на другие вкладки или программы, и сколько времени ушло на каждый вопрос. Это попадёт в протокол</li>' +
               '<li>После завершения автоматически скачается <b>PDF-протокол</b> с результатом, датой и местом проведения</li>' +
             '</ul>' +
             (saved ?
@@ -130,9 +136,78 @@
         name: name, place: place, startedAt: Date.now(), i: 0, finished: false,
         order: order, views: order.map(function (idx) { return Q.newView(items[idx]); })
       };
+      ensureTrack(st);
       persist();
       question();
       root.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    /* ---------- Контроль: уходы со страницы и время по вопросам ---------- */
+    function ensureTrack(s) {
+      var n = s.order.length;
+      if (!s.qtime || s.qtime.length !== n) s.qtime = s.order.map(function () { return 0; });
+      if (!s.qaway || s.qaway.length !== n) s.qaway = s.order.map(function () { return 0; });
+      if (!s.away) s.away = { count: 0, ms: 0 };
+      if (!s.events) s.events = [];
+    }
+    var qStart = 0;     // когда начался отсчёт по текущему вопросу
+    var awayAt = 0;     // когда ушли со страницы (0 — на странице)
+    function active() { return !!(st && !st.finished && root.isConnected && root.querySelector('.ex-q')); }
+    function tick() {   // прибавить прошедшее время к текущему вопросу
+      if (!st || !qStart) return;
+      var now = Date.now();
+      st.qtime[st.i] += now - qStart;
+      qStart = now;
+    }
+    function leave(kind) {
+      if (!active() || awayAt) return;
+      tick(); qStart = 0;
+      awayAt = Date.now();
+      st.away.count++; st.qaway[st.i]++;
+      st.events.push({ at: awayAt, q: st.i + 1, kind: kind });
+      if (st.events.length > 200) st.events.shift();
+      persist();
+    }
+    function back() {
+      if (!awayAt) return;
+      if (!st || st.finished) { awayAt = 0; return; }
+      var ms = Date.now() - awayAt;
+      st.away.ms += ms;
+      var ev = st.events[st.events.length - 1]; if (ev) ev.ms = ms;
+      awayAt = 0; qStart = Date.now();
+      persist();
+      var c = root.querySelector('[data-ex-away]'); if (c) c.innerHTML = awayText();
+    }
+    function awayText() {
+      var a = st.away;
+      return a.count ? '<span class="badge badge-alarm">Уходов со страницы: ' + a.count + '</span>' : '';
+    }
+    function onVis() {
+      if (!root.isConnected) { detach(); return; }
+      if (document.hidden) leave('вкладка скрыта'); else if (document.hasFocus()) back();
+    }
+    function onBlur() { if (!root.isConnected) { detach(); return; } leave('окно потеряло фокус'); }
+    function onFocus() { if (!root.isConnected) { detach(); return; } if (!document.hidden) back(); }
+    function onHide() { if (active()) { tick(); st.lastSeen = Date.now(); persist(); } }
+    function detach() {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('pagehide', onHide);
+    }
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('pagehide', onHide);
+
+    // экзамен был прерван (закрыли вкладку, ушли на другую страницу сайта) и продолжен
+    function resumeGap() {
+      ensureTrack(st);
+      var gap = st.lastSeen ? Date.now() - st.lastSeen : 0;
+      if (gap > 3000) {
+        st.away.count++; st.away.ms += gap; st.qaway[st.i]++;
+        st.events.push({ at: st.lastSeen, q: st.i + 1, kind: 'экзамен прерван и продолжен позже', ms: gap });
+      }
     }
 
     /* ---------- Вопрос ---------- */
@@ -144,6 +219,7 @@
           '<div class="ex-top">' +
             '<span class="kicker">Вопрос ' + (st.i + 1) + ' из ' + n + ' · ' + esc(Q.TYPE_LABEL[it.type]) + '</span>' +
             '<span class="small muted">Отвечено ' + done + ' из ' + n + '</span>' +
+            '<span data-ex-away>' + awayText() + '</span>' +
           '</div>' +
           '<div class="progress"><div class="progress-bar" style="width:' + Math.round(done / n * 100) + '%"></div></div>' +
           '<div class="ex-nav" role="navigation" aria-label="Номера вопросов">' + st.order.map(function (idx, k) {
@@ -167,6 +243,7 @@
         inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(st.i + 1); } });
       }
       Q.bindDrag(root, v, function () { persist(); question(); });
+      if (!qStart && !awayAt) qStart = Date.now();
     }
 
     function refreshNav() {
@@ -175,11 +252,12 @@
       if (btn) btn.classList.toggle('on', Q.answered(it, st.views[st.i]));
       var done = countAnswered(st);
       var bar = root.querySelector('.progress-bar'); if (bar) bar.style.width = Math.round(done / items.length * 100) + '%';
-      var lbl = root.querySelector('.ex-top .small'); if (lbl) lbl.textContent = 'Отвечено ' + done + ' из ' + items.length;
+      var lbl = root.querySelector('.ex-top .small.muted'); if (lbl) lbl.textContent = 'Отвечено ' + done + ' из ' + items.length;
     }
 
     function go(k) {
       if (k < 0 || k >= items.length) return;
+      tick();
       st.i = k; persist(); question();
       var top = root.getBoundingClientRect().top;
       if (top < 0) root.scrollIntoView({ block: 'start' });
@@ -198,6 +276,8 @@
 
     /* ---------- Результат ---------- */
     function finish() {
+      tick(); qStart = 0;
+      ensureTrack(st);
       var res = st.order.map(function (idx, k) { return Q.grade(items[idx], st.views[k]); });
       var score = res.filter(Boolean).length, total = items.length, pct = score / total;
       var finishedAt = Date.now();
@@ -209,12 +289,16 @@
       });
       var lessonOrder = (ctx.lessons || []).map(function (l) { return l.id; }).filter(function (id) { return byLesson[id]; });
       Object.keys(byLesson).forEach(function (id) { if (lessonOrder.indexOf(id) < 0) lessonOrder.push(id); });
-      var code = 'IIOT-' + moduleId.toUpperCase() + '-' + hash([st.name, st.place, moduleId, score, total, st.startedAt, finishedAt].join('|'));
+      var code = 'IIOT-' + moduleId.toUpperCase() + '-' + hash([st.name, st.place, moduleId, score, total, st.startedAt, finishedAt, st.away.count, Math.round(st.away.ms / 1000)].join('|'));
       var r = {
         module: moduleId, moduleTitle: mod.title, name: st.name, place: st.place,
         startedAt: st.startedAt, finishedAt: finishedAt, duration: (finishedAt - st.startedAt) / 1000,
         score: score, total: total, pct: pct, passed: pct >= PASS, grade: gradeOf(pct), code: code,
         lessons: lessonOrder.map(function (id) { return { id: id, title: lessonTitle[id] || id, ok: byLesson[id].ok, total: byLesson[id].total }; }),
+        away: { count: st.away.count, sec: st.away.ms / 1000, events: st.events.slice() },
+        times: st.order.map(function (idx, k) {
+          return { n: k + 1, q: items[idx].q, sec: st.qtime[k] / 1000, away: st.qaway[k], ok: !!res[k], answered: Q.answered(items[idx], st.views[k]) };
+        }),
         mistakes: st.order.map(function (idx, k) {
           if (res[k]) return null;
           var it = items[idx];
@@ -225,7 +309,8 @@
       var d = store();
       delete d.progress[moduleId];
       d.attempts[moduleId] = (d.attempts[moduleId] || []).concat([{
-        finishedAt: finishedAt, score: score, total: total, pct: pct, passed: r.passed, place: st.place, name: st.name, code: code
+        finishedAt: finishedAt, score: score, total: total, pct: pct, passed: r.passed, place: st.place, name: st.name, code: code,
+        away: r.away.count, awaySec: Math.round(r.away.sec)
       }]).slice(-30);
       save(d);
       st = null;
@@ -234,7 +319,18 @@
       if (typeof ctx.onDone === 'function') { try { ctx.onDone(r); } catch (e) { /* ignore */ } }
     }
 
+    function timeStats(r) {
+      var ans = r.times.filter(function (t) { return t.answered; });
+      var sum = ans.reduce(function (a, t) { return a + t.sec; }, 0);
+      return {
+        avg: ans.length ? sum / ans.length : 0,
+        fast: r.times.filter(function (t) { return t.answered && t.sec < FAST; }).length,
+        max: r.times.reduce(function (m, t) { return t.sec > m.sec ? t : m; }, { sec: 0, n: 0 })
+      };
+    }
+
     function showResult(r) {
+      var ts = timeStats(r);
       root.innerHTML =
         '<div class="lc-card lc-result">' +
           Q.ring(r.pct, r.passed, 'зачтено', 'не зачтено') +
@@ -248,6 +344,8 @@
               '<dt>Место</dt><dd>' + esc(r.place) + '</dd>' +
               '<dt>Дата</dt><dd>' + fmtDate(r.finishedAt) + ', ' + fmtTime(r.startedAt) + '–' + fmtTime(r.finishedAt) + '</dd>' +
               '<dt>Длительность</dt><dd>' + fmtDur(r.duration) + '</dd>' +
+              '<dt>Уходы со страницы</dt><dd>' + (r.away.count ? '<b class="ex-flag">' + r.away.count + ' ' + Q.plural(r.away.count, 'раз', 'раза', 'раз') + ', всего ' + fmtDur(r.away.sec) + '</b>' : 'ни разу') + '</dd>' +
+              '<dt>Время на вопрос</dt><dd>в среднем ' + fmtSec(ts.avg) + (ts.fast ? ' · <b class="ex-flag">быстрее ' + FAST + ' с: ' + ts.fast + '</b>' : '') + '</dd>' +
               '<dt>Код протокола</dt><dd class="mono">' + esc(r.code) + '</dd>' +
             '</dl>' +
             '<p class="small muted" data-ex-pdfmsg>PDF-протокол скачивается автоматически. Если загрузка не началась — нажмите кнопку ниже.</p>' +
@@ -275,6 +373,15 @@
                 '<p class="small"><span class="badge badge-run">правильно</span> ' + esc(m.correct) + '</p>' +
                 (m.explain ? '<p class="small muted">' + esc(m.explain) + '</p>' : '') + '</li>';
             }).join('') + '</ol></details>' : '<p>Ошибок нет — превосходно!</p>') +
+          '<details class="ex-mistakes"><summary>Время по вопросам</summary>' +
+          '<table class="result-table ex-times"><thead><tr><th>№</th><th>Вопрос</th><th>Время</th><th>Уходы</th><th></th></tr></thead><tbody>' +
+          r.times.map(function (t) {
+            var fast = t.answered && t.sec < FAST;
+            return '<tr><td class="mono">' + t.n + '</td><td>' + esc(t.q) + '</td>' +
+              '<td class="mono' + (fast ? ' ex-flag' : '') + '">' + fmtSec(t.sec) + '</td>' +
+              '<td class="mono' + (t.away ? ' ex-flag' : '') + '">' + (t.away || '—') + '</td>' +
+              '<td>' + (t.ok ? '<span class="badge badge-run">верно</span>' : '<span class="badge badge-alarm">' + (t.answered ? 'неверно' : 'нет ответа') + '</span>') + '</td></tr>';
+          }).join('') + '</tbody></table></details>' +
         '</div>';
       Q.animateRing(root);
       root.__lastResult = r;
@@ -287,6 +394,7 @@
       try {
         var doc = window.PagedCanvas.create({ footer: 'IIoT Академия · протокол ' + r.code });
         var col = r.passed ? '#15803d' : '#b91c1c';
+        var ts = timeStats(r);
         doc.text('IIoT АКАДЕМИЯ · ОТ ДАТЧИКА ДО ОБЛАКА', { size: 20, weight: 700, color: '#0277bd', after: 6 });
         doc.text('Протокол экзамена', { size: 56, weight: 800, after: 4 });
         doc.text('Глава: ' + r.moduleTitle, { size: 30, weight: 500, color: '#374151', after: 24 });
@@ -298,6 +406,8 @@
           ['Место проведения', r.place],
           ['Дата проведения', fmtDate(r.finishedAt)],
           ['Время', fmtTime(r.startedAt) + ' – ' + fmtTime(r.finishedAt) + ' (' + fmtDur(r.duration) + ')'],
+          ['Уходы со страницы', r.away.count ? r.away.count + ' ' + Q.plural(r.away.count, 'раз', 'раза', 'раз') + ', всего ' + fmtDur(r.away.sec) : 'ни разу', r.away.count ? '#b91c1c' : '#15803d'],
+          ['Время на вопрос', 'в среднем ' + fmtSec(ts.avg) + ' · быстрее ' + FAST + ' с: ' + ts.fast + ' · дольше всего: №' + ts.max.n + ' (' + fmtSec(ts.max.sec) + ')', ts.fast >= 5 ? '#b91c1c' : null],
           ['Количество заданий', String(r.total)],
           ['Порог зачёта', Math.round(PASS * 100) + '% (' + Math.ceil(r.total * PASS) + ' из ' + r.total + ')'],
           ['Код протокола', r.code]
@@ -330,6 +440,29 @@
             doc.space(14);
           });
         }
+        // Контроль времени и уходов со страницы
+        doc.newPage();
+        doc.text('Время по вопросам и уходы со страницы', { size: 40, weight: 800, after: 4 });
+        doc.text('Уход — переключение на другую вкладку или программу во время экзамена. Красным: ответ быстрее ' + FAST + ' с или уход со страницы на этом вопросе.', { size: 20, color: '#6b7280', after: 16 });
+        doc.table(
+          [{ title: 'Вопрос', w: 680 }, { title: 'Время', w: 150 }, { title: 'Уходы', w: 100 }, { title: 'Итог', w: 110 }],
+          r.times.map(function (t) {
+            var q = t.n + '. ' + (t.q.length > 90 ? t.q.slice(0, 88) + '…' : t.q);
+            var fast = t.answered && t.sec < FAST;
+            return [q, { text: fmtSec(t.sec), color: fast ? '#b91c1c' : '#111827' },
+              { text: t.away ? String(t.away) : '—', color: t.away ? '#b91c1c' : '#9ca3af' },
+              { text: t.ok ? 'верно' : (t.answered ? 'неверно' : 'нет'), color: t.ok ? '#15803d' : '#b91c1c' }];
+          })
+        );
+        if (r.away.events.length) {
+          doc.space(10);
+          doc.text('Журнал уходов со страницы', { size: 28, weight: 700, after: 8 });
+          r.away.events.forEach(function (ev, i) {
+            doc.text((i + 1) + '. ' + fmtTime(ev.at) + ':' + pad(new Date(ev.at).getSeconds()) + ' · вопрос №' + ev.q + ' · ' + ev.kind +
+              (ev.ms != null ? ' · отсутствовал ' + fmtDur(ev.ms / 1000) : ''), { size: 20, color: '#374151' });
+          });
+        }
+
         var blob = doc.toPdf('Протокол экзамена — ' + r.moduleTitle + ' — ' + r.name);
         var url = URL.createObjectURL(blob);
         var a = document.createElement('a');
@@ -352,7 +485,7 @@
       var a = b.getAttribute('data-ex');
       if (a) {
         switch (a) {
-          case 'resume': st = store().progress[moduleId]; question(); return;
+          case 'resume': st = store().progress[moduleId]; resumeGap(); qStart = 0; awayAt = 0; persist(); question(); return;
           case 'discard': var d = store(); delete d.progress[moduleId]; save(d); start(); return;
           case 'go': go(Number(b.getAttribute('data-k'))); return;
           case 'prev': go(st.i - 1); return;

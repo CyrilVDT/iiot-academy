@@ -710,3 +710,8 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   font-size: 11px; line-height: 1.4; color: var(--text-dim); background: var(--surface-2);
 }
 .ai-plaque::before { content: "🤖 "; }
+
+/* Экзамен: контроль времени и уходов */
+.ex-flag { color: var(--alarm); }
+.ex-times td:nth-child(2) { font-size: .85rem; }
+.ex-times td { vertical-align: top; }
